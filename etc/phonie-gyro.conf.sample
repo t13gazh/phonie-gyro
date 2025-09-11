@@ -1,0 +1,17 @@
+lang=de
+pitch_threshold_deg=16
+roll_threshold_deg=14
+deadband_deg=2.5
+dwell_ms=220
+rearm_on_neutral=1
+axis_guard_ratio=0.55
+post_action_cooldown_ms=300
+auto_rebase_enable=1
+auto_rebase_min_sec=6
+auto_rebase_std_deg=1.8
+mpc_bin=/usr/bin/mpc
+i2c_bus=1
+i2c_addr=0x68
+sample_hz=25
+smooth_alpha=0.12
+calib_secs=1.5
