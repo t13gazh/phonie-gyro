@@ -1,238 +1,302 @@
 #!/usr/bin/env bash
+# install.sh — Phonie-Gyro bootstrap installer (robust)
+# - curl/wget fallback
+# - multiple tarball URL fallbacks
+# - optional git clone fallback
+# - prints the exact URL used for debugging
+
 set -Eeuo pipefail
 
-# ───────────────────────────
-# Config (Repo/Branch/Locale)
-# ───────────────────────────
-REPO_USER="t13gazh"
-REPO_NAME="phonie-gyro"
-REPO_REF="main"
-RAW_BASE="https://raw.githubusercontent.com/${REPO_USER}/${REPO_NAME}/${REPO_REF}"
+# --- Settings (override via env) ---
+GH_USER="${GH_USER:-t13gazh}"
+GH_REPO="${GH_REPO:-phonie-gyro}"
+GH_BRANCH="${GH_BRANCH:-main}"
 
-# Sprache: auto via $LANG, override via --lang de|en
+APP_DIR="/opt/phonie-gyro"
+BIN_DIR="/usr/local/bin"
+SERVICE_NAME="phonie-gyro"
+SERVICE_UNIT="/etc/systemd/system/${SERVICE_NAME}.service"
+CONF_FILE="/etc/phonie-gyro.conf"
+CONF_SAMPLE_NAME="phonie-gyro.conf.sample"
+LOGROTATE_FILE="/etc/logrotate.d/phonie-gyro"
+UDEV_RULE="/etc/udev/rules.d/99-phonie-gyro.rules"
+BOOT_CONFIG="/boot/config.txt"
+MODULES_FILE="/etc/modules"
+
 LANG_CHOICE=""
-[[ "${LANG:-}" =~ ^de ]] && LANG_CHOICE="de"
-[[ -z "${LANG_CHOICE}" ]] && LANG_CHOICE="en"
+ASSUME_YES=0
+NO_START=0
+FORCE_USER=""
+DEBUG=0
 
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --lang) LANG_CHOICE="${2:-en}"; shift 2;;
-    --user) OVERRIDE_USER="${2:-}"; shift 2;;
-    --no-start) NO_START=1; shift;;
-    *) echo "Unknown option: $1"; exit 1;;
+for arg in "$@"; do
+  case "$arg" in
+    --lang=*) LANG_CHOICE="${arg#--lang=}" ;;
+    --lang) echo "Error: --lang requires de|en"; exit 2 ;;
+    -y|--yes) ASSUME_YES=1 ;;
+    --no-start) NO_START=1 ;;
+    --user=*) FORCE_USER="${arg#--user=}" ;;
+    --user) echo "Error: --user requires a value"; exit 2 ;;
+    --debug) DEBUG=1 ;;
+    *) ;;
   esac
 done
 
-# ───────────────────────────
-# i18n helpers
-# ───────────────────────────
-msg() {
-  local key="$1"
-  case "${LANG_CHOICE}" in
-    de)
-      case "$key" in
-        need_root)             echo "Bitte mit sudo/root ausführen."; ;;
-        checking_prereq)       echo "==> Prüfe Voraussetzungen"; ;;
-        installing_deps)       echo "==> apt update & benötigte Pakete installieren"; ;;
-        enabling_i2c)          echo "==> I²C aktivieren (idempotent)"; ;;
-        choosing_user)         echo "==> Service-Benutzer ermitteln/auswählen"; ;;
-        downloading)           echo "==> Dateien laden & installieren"; ;;
-        systemd_ops)           echo "==> systemd: reload, enable, start"; ;;
-        finished)              echo "==> Fertig"; ;;
-        maybe_reboot)          echo "Hinweis: Falls I²C eben erst aktiviert wurde, ist ggf. ein Reboot nötig."; ;;
-        user_line)             echo "Service-Benutzer: "; ;;
-        setup_helper)          echo "Setup-Assistent:  sudo phonie-gyro-setup"; ;;
-        live_logs)             echo "Logs (live):      journalctl -u phonie-gyro -f"; ;;
-        summary_title)         echo "Dieser Installer wird folgende Änderungen vornehmen:"; ;;
-        summary_list)          cat <<'EOF'
- • I²C unterstützen/aktivieren:
-   - /boot/config.txt: 'dtparam=i2c_arm=on' (falls noch nicht vorhanden)
-   - Kernelmodul i2c-dev (via /etc/modules, falls nötig)
-   - Paketabhängigkeiten: python3, python3-smbus, i2c-tools, mpc
-   - Benutzer wird zur Gruppe 'i2c' hinzugefügt
- • Dateien installieren:
-   - /usr/local/bin/phonie-gyro.py (Daemon)
-   - /usr/local/bin/phonie-gyro-setup (Einrichtungsassistent)
-   - /etc/phonie-gyro.conf (wird NUR erstellt, falls nicht vorhanden)
-   - /etc/systemd/system/phonie-gyro.service (systemd-Unit)
- • Dienstverwaltung:
-   - systemctl daemon-reload
-   - Dienst aktivieren (enable) und starten (start) – optional
- • Annahmen zur Pinbelegung (für Info, nicht geändert):
-   - MPU-6050: I²C SDA=GPIO2 (Pin 3), SCL=GPIO3 (Pin 5), 3V3+GND
-   - RC522 (typisch): SPI0 CE0=GPIO8 (Pin 24), SCLK=GPIO11 (23),
-     MOSI=GPIO10 (19), MISO=GPIO9 (21), RST=Bsp. GPIO25 (22)
-   - HiFiBerry MiniAmp: nutzt I²S (GPIO 18–21); wird nicht verändert
- • Mögliche Wechselwirkungen (nur Hinweis):
-   - OnOff SHIM (typisch BCM17/4) o. andere HATs könnten Pins belegen
-   - Wir ändern KEINE SPI/I²S-Overlays und KEINE fremden Dienste
-EOF
-          ;;
-        confirm_install)       echo -n "Fortfahren und installieren? [j/N]: "; ;;
-        aborting)              echo "Abbruch."; ;;
-        select_user_prompt)    echo "Wähle den Benutzer, unter dem der Dienst laufen soll:"; ;;
-        enter_user)            echo -n "Oder benutzerdefinierten Namen eingeben (leer für Abbruch): "; ;;
-        invalid_user)          echo "Ungültiger Benutzer."; ;;
-        none_users)            echo "Keine passenden Benutzer gefunden (UID>=1000). Bitte mit --user angeben."; ;;
-      esac;;
-    *)
-      case "$key" in
-        need_root)             echo "Please run as root (sudo)."; ;;
-        checking_prereq)       echo "==> Checking prerequisites"; ;;
-        installing_deps)       echo "==> apt update & installing required packages"; ;;
-        enabling_i2c)          echo "==> Enabling I²C (idempotent)"; ;;
-        choosing_user)         echo "==> Detecting/selecting service user"; ;;
-        downloading)           echo "==> Downloading & installing files"; ;;
-        systemd_ops)           echo "==> systemd: reload, enable, start"; ;;
-        finished)              echo "==> Done"; ;;
-        maybe_reboot)          echo "Note: If I²C was just enabled, a reboot may be required."; ;;
-        user_line)             echo "Service user: "; ;;
-        setup_helper)          echo "Setup helper:   sudo phonie-gyro-setup"; ;;
-        live_logs)             echo "Live logs:      journalctl -u phonie-gyro -f"; ;;
-        summary_title)         echo "This installer will make the following changes:"; ;;
-        summary_list)          cat <<'EOF'
- • Enable/ensure I²C support:
-   - /boot/config.txt: 'dtparam=i2c_arm=on' (if missing)
-   - Kernel module i2c-dev (via /etc/modules if needed)
-   - Packages: python3, python3-smbus, i2c-tools, mpc
-   - Add chosen user to 'i2c' group
- • Install files:
-   - /usr/local/bin/phonie-gyro.py (daemon)
-   - /usr/local/bin/phonie-gyro-setup (setup assistant)
-   - /etc/phonie-gyro.conf (created ONLY if absent)
-   - /etc/systemd/system/phonie-gyro.service (systemd unit)
- • Manage service:
-   - systemctl daemon-reload
-   - enable and start the service – optional
- • Pinout assumptions (informational; NOT changed):
-   - MPU-6050: I²C SDA=GPIO2 (pin 3), SCL=GPIO3 (pin 5), 3V3+GND
-   - RC522 (typical): SPI0 CE0=GPIO8 (pin 24), SCLK=GPIO11 (23),
-     MOSI=GPIO10 (19), MISO=GPIO9 (21), RST=e.g. GPIO25 (22)
-   - HiFiBerry MiniAmp uses I²S (GPIO 18–21); not touched here
- • Possible interactions (heads-up):
-   - OnOff SHIM (typical BCM17/4) or other HATs may use GPIOs
-   - We do NOT change SPI/I²S overlays or external services
-EOF
-          ;;
-        confirm_install)       echo -n "Proceed with installation? [y/N]: "; ;;
-        aborting)              echo "Aborting."; ;;
-        select_user_prompt)    echo "Select the user the service should run as:"; ;;
-        enter_user)            echo -n "Or enter a custom user (blank to abort): "; ;;
-        invalid_user)          echo "Invalid user."; ;;
-        none_users)            echo "No suitable users found (UID>=1000). Please pass --user."; ;;
-      esac;;
+[[ $DEBUG -eq 1 ]] && set -x
+
+detect_lang() {
+  if [[ -n "$LANG_CHOICE" ]]; then
+    case "$LANG_CHOICE" in
+      de|DE|de_DE*) echo "de"; return;;
+      en|EN|en_US*) echo "en"; return;;
+    esac
+  fi
+  case "${LANG:-en}" in
+    de*|DE*) echo "de" ;;
+    *) echo "en" ;;
   esac
 }
+L=$(detect_lang)
 
-need_cmd(){ command -v "$1" >/dev/null 2>&1; }
+say() {
+  if [[ "$L" == "de" ]]; then
+    case "$1" in
+      need_root)         echo "Bitte als root ausführen (sudo).";;
+      summary_head)      echo "Dieser Installer wird folgende Änderungen vornehmen:";;
+      will_enable_i2c)   echo "• I²C aktivieren/absichern (markierter Block in /boot/config.txt & /etc/modules)";;
+      will_install_bins) echo "• Skripte/Binaries nach ${BIN_DIR} kopieren";;
+      will_install_app)  echo "• App-Dateien nach ${APP_DIR} kopieren";;
+      will_install_svc)  echo "• systemd-Dienst ${SERVICE_NAME} installieren & aktivieren";;
+      will_install_conf) echo "• Konfiguration ${CONF_FILE} anlegen (falls nicht vorhanden)";;
+      will_install_more) echo "• udev/logrotate-Regeln (falls vorhanden) installieren";;
+      pin_note)          echo "Hinweis zu Pins: MPU-6050 I²C (SDA=GPIO2, SCL=GPIO3). Prüfe Konflikte mit anderen HATs.";;
+      service_user)      echo "• Dienstbenutzer wird ermittelt oder abgefragt";;
+      confirm)           echo -n "Fortfahren und installieren? [y/N] ";;
+      downloading)       echo "Lade Repository…";;
+      trying_url)        echo "→ Versuche URL:";;
+      extracting)        echo "Entpacke…";;
+      installing)        echo "Installiere…";;
+      done_reload)       echo "systemd neu geladen.";;
+      done_enable)       echo "Dienst aktiviert.";;
+      done_start)        echo "Dienst gestartet.";;
+      skip_start)        echo "Dienststart übersprungen (--no-start).";;
+      finished)          echo "Fertig. Du kannst die Einrichtung mit 'sudo phonie-gyro-setup' starten.";;
+      select_user)       echo "Bitte Service-Benutzer eingeben (z. B. 'pi' oder 'phoniebox'):";;
+      bad_user)          echo "Ungültiger Benutzername oder Benutzer existiert nicht.";;
+      detected_user)     echo -n "Erkannter Dienstbenutzer: ";;
+      fallback_user)     echo "Kein Standardbenutzer gefunden. Du wirst jetzt gefragt.";;
+      dl_fail)           echo "Fehler beim Download. Prüfe Repo/Branch/Netzwerk. (s. URL oben)";;
+      clone_fallback)    echo "Tarball-Download fehlgeschlagen. Versuche git clone als Fallback…";;
+    esac
+  else
+    case "$1" in
+      need_root)         echo "Please run as root (sudo).";;
+      summary_head)      echo "This installer will make the following changes:";;
+      will_enable_i2c)   echo "• Enable/safeguard I²C (marked block in /boot/config.txt & /etc/modules)";;
+      will_install_bins) echo "• Copy scripts/binaries to ${BIN_DIR}";;
+      will_install_app)  echo "• Copy app files to ${APP_DIR}";;
+      will_install_svc)  echo "• Install & enable systemd service ${SERVICE_NAME}";;
+      will_install_conf) echo "• Create ${CONF_FILE} if missing";;
+      will_install_more) echo "• Install udev/logrotate rules if present";;
+      pin_note)          echo "Pin note: MPU-6050 I²C (SDA=GPIO2, SCL=GPIO3). Check conflicts with other HATs.";;
+      service_user)      echo "• Service user will be detected or asked";;
+      confirm)           echo -n "Proceed with installation? [y/N] ";;
+      downloading)       echo "Downloading repository…";;
+      trying_url)        echo "→ Trying URL:";;
+      extracting)        echo "Extracting…";;
+      installing)        echo "Installing…";;
+      done_reload)       echo "Reloaded systemd.";;
+      done_enable)       echo "Service enabled.";;
+      done_start)        echo "Service started.";;
+      skip_start)        echo "Skipped starting service (--no-start).";;
+      finished)          echo "Done. Start the setup with 'sudo phonie-gyro-setup'.";;
+      select_user)       echo "Please enter the service user (e.g., 'pi' or 'phoniebox'):";;
+      bad_user)          echo "Invalid username or user does not exist.";;
+      detected_user)     echo -n "Detected service user: ";;
+      fallback_user)     echo "No default user found. You will be prompted.";;
+      dl_fail)           echo "Download failed. Check repo/branch/network. (see URL above)";;
+      clone_fallback)    echo "Tarball download failed. Trying git clone as fallback…";;
+    esac
+  fi
+}
 
-if [[ $EUID -ne 0 ]]; then
-  msg need_root; exit 1
+require_root() {
+  if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+    say need_root
+    exit 1
+  fi
+}
+require_root
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+fetch_file() {
+  # $1=url $2=out
+  if have curl; then
+    echo "$1" >&2
+    curl -fL --retry 3 --retry-delay 1 -o "$2" "$1"
+  elif have wget; then
+    echo "$1" >&2
+    wget -q -O "$2" "$1"
+  else
+    echo "Need curl or wget." >&2
+    return 127
+  fi
+}
+
+choose_service_user() {
+  if [[ -n "$FORCE_USER" ]]; then
+    if id -u "$FORCE_USER" >/dev/null 2>&1; then
+      echo "$FORCE_USER"; return 0
+    else
+      say bad_user; exit 2
+    fi
+  fi
+  for u in phoniebox pi; do
+    if id -u "$u" >/dev/null 2>&1; then
+      say detected_user; echo "$u"
+      echo "$u"; return 0
+    fi
+  done
+  say fallback_user
+  read -r -p "$(say select_user; echo)" usr
+  if id -u "$usr" >/dev/null 2>&1; then
+    echo "$usr"; return 0
+  else
+    say bad_user; exit 2
+  fi
+}
+
+enable_i2c_marked() {
+  local begin="# phonie-gyro: begin"
+  local end="# phonie-gyro: end"
+  if [[ -w "$BOOT_CONFIG" ]]; then
+    if ! grep -q "^${begin}$" "$BOOT_CONFIG"; then
+      {
+        echo "$begin"
+        echo "dtparam=i2c_arm=on # added-by-phonie-gyro"
+        echo "$end"
+      } >> "$BOOT_CONFIG"
+    fi
+  fi
+  if [[ -w "$MODULES_FILE" ]]; then
+    if ! grep -q "^${begin}$" "$MODULES_FILE"; then
+      {
+        echo "$begin"
+        echo "i2c-dev # added-by-phonie-gyro"
+        echo "$end"
+      } >> "$MODULES_FILE"
+    fi
+  fi
+}
+
+say summary_head
+say will_enable_i2c
+say will_install_bins
+say will_install_app
+say will_install_svc
+say will_install_conf
+say will_install_more
+say service_user
+say pin_note
+if [[ $ASSUME_YES -eq 0 ]]; then
+  say confirm
+  read -r ans || ans=""
+  case "$ans" in
+    y|Y|yes|YES|ja|JA|j|J) ;;
+    *) echo "Aborted."; exit 130;;
+  esac
 fi
 
-# Show summary & confirm
-echo
-msg summary_title
-msg summary_list
-echo
-read -r -p "$(msg confirm_install)" reply || true
-case "${reply,,}" in
-  j|ja|y|yes) ;;  # continue
-  *) msg aborting; exit 1;;
-esac
+USER_SVC=$(choose_service_user)
 
-msg checking_prereq
-for c in curl systemctl usermod id awk getent; do
-  if ! need_cmd "$c"; then
-    echo "Missing: $c"; exit 1
+TMPDIR="$(mktemp -d)"
+trap 'rm -rf "$TMPDIR"' EXIT
+ARCHIVE="$TMPDIR/repo.tar.gz"
+
+say downloading
+
+# Try multiple tarball URLs
+URLS=(
+  "https://codeload.github.com/${GH_USER}/${GH_REPO}/tar.gz/refs/heads/${GH_BRANCH}"
+  "https://github.com/${GH_USER}/${GH_REPO}/archive/refs/heads/${GH_BRANCH}.tar.gz"
+  "https://codeload.github.com/${GH_USER}/${GH_REPO}/tar.gz/${GH_BRANCH}"
+)
+SUCCESS=0
+for U in "${URLS[@]}"; do
+  echo
+  say trying_url
+  echo "  $U"
+  if fetch_file "$U" "$ARCHIVE"; then
+    SUCCESS=1
+    break
   fi
 done
 
-msg installing_deps
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -y
-apt-get install -y python3 python3-smbus i2c-tools mpc
-
-msg enabling_i2c
-if command -v raspi-config >/dev/null 2>&1; then
-  raspi-config nonint do_i2c 0 || true
-else
-  grep -q '^dtparam=i2c_arm=on' /boot/config.txt || echo 'dtparam=i2c_arm=on' >> /boot/config.txt
-  grep -q '^i2c-dev' /etc/modules || echo 'i2c-dev' >> /etc/modules
-fi
-
-# Choose service user
-msg choosing_user
-SERVICE_USER="${OVERRIDE_USER:-}"
-if [[ -z "${SERVICE_USER}" ]]; then
-  if id -u phoniebox >/dev/null 2>&1; then SERVICE_USER="phoniebox"; fi
-fi
-if [[ -z "${SERVICE_USER}" ]]; then
-  if id -u pi >/dev/null 2>&1; then SERVICE_USER="pi"; fi
-fi
-if [[ -z "${SERVICE_USER}" ]]; then
-  # list non-system users (UID>=1000)
-  mapfile -t CANDIDATES < <(awk -F: '$3>=1000 && $7!="/usr/sbin/nologin" && $7!="/bin/false"{print $1}' /etc/passwd)
-  if [[ ${#CANDIDATES[@]} -eq 0 ]]; then
-    msg none_users; exit 1
+if [[ $SUCCESS -ne 1 ]]; then
+  say clone_fallback
+  if ! have git; then
+    apt-get update -qq || true
+    apt-get install -y git || true
   fi
-  echo
-  msg select_user_prompt
-  i=1
-  for u in "${CANDIDATES[@]}"; do echo "  $i) $u"; i=$((i+1)); done
-  read -r -p "> " idx
-  if [[ -n "${idx}" && "${idx}" =~ ^[0-9]+$ && ${idx} -ge 1 && ${idx} -le ${#CANDIDATES[@]} ]]; then
-    SERVICE_USER="${CANDIDATES[$((idx-1))]}"
+  if have git; then
+    git clone --depth 1 --branch "$GH_BRANCH" "https://github.com/${GH_USER}/${GH_REPO}.git" "$TMPDIR/repo"
+    SRCDIR="$TMPDIR/repo"
   else
-    read -r -p "$(msg enter_user)" SERVICE_USER
-    [[ -z "${SERVICE_USER}" ]] && msg aborting && exit 1
-    getent passwd "${SERVICE_USER}" >/dev/null || { msg invalid_user; exit 1; }
+    say dl_fail
+    exit 3
+  fi
+else
+  say extracting
+  tar -C "$TMPDIR" -xzf "$ARCHIVE"
+  SRCDIR="$TMPDIR/${GH_REPO}-${GH_BRANCH}"
+fi
+
+say installing
+
+mkdir -p "$APP_DIR"
+
+if [[ -d "$SRCDIR/app" ]]; then
+  cp -a "$SRCDIR/app/." "$APP_DIR/"
+fi
+
+for f in phonie-gyro phonie-gyro.py phonie-gyro-setup phonie-gyro-ctl phonie-gyro-test; do
+  if [[ -e "$SRCDIR/bin/$f" ]]; then
+    install -m 0755 "$SRCDIR/bin/$f" "$BIN_DIR/$f"
+  fi
+done
+
+if [[ -e "$SRCDIR/etc/$CONF_SAMPLE_NAME" && ! -e "$CONF_FILE" ]]; then
+  install -m 0644 "$SRCDIR/etc/$CONF_SAMPLE_NAME" "$CONF_FILE"
+fi
+
+if [[ -e "$SRCDIR/service/${SERVICE_NAME}.service" ]]; then
+  sed "s|%SERVICE_USER%|${USER_SVC}|g" "$SRCDIR/service/${SERVICE_NAME}.service" > "$SERVICE_UNIT"
+fi
+
+if [[ -e "$SRCDIR/udev/99-phonie-gyro.rules" ]]; then
+  install -m 0644 "$SRCDIR/udev/99-phonie-gyro.rules" "$UDEV_RULE"
+  udevadm control --reload-rules || true
+fi
+if [[ -e "$SRCDIR/logrotate/phonie-gyro" ]]; then
+  install -m 0644 "$SRCDIR/logrotate/phonie-gyro" "$LOGROTATE_FILE"
+fi
+
+enable_i2c_marked
+
+systemctl daemon-reload || true
+say done_reload
+if [[ -e "$SERVICE_UNIT" ]]; then
+  systemctl enable "$SERVICE_NAME".service || true
+  say done_enable
+  if [[ "$NO_START" -eq 0 ]]; then
+    systemctl restart "$SERVICE_NAME".service || systemctl start "$SERVICE_NAME".service || true
+    say done_start
+  else
+    say skip_start
   fi
 fi
-usermod -aG i2c "${SERVICE_USER}" || true
 
-msg downloading
-install -Dm755 /dev/null /usr/local/bin/phonie-gyro.py
-curl -fsSL "${RAW_BASE}/src/phonie-gyro.py" -o /usr/local/bin/phonie-gyro.py
-chmod +x /usr/local/bin/phonie-gyro.py
-
-install -Dm755 /dev/null /usr/local/bin/phonie-gyro-setup
-curl -fsSL "${RAW_BASE}/src/phonie-gyro-setup" -o /usr/local/bin/phonie-gyro-setup
-chmod +x /usr/local/bin/phonie-gyro-setup
-
-# Config – create if absent; also write [ui] lang
-CONF_PATH="/etc/phonie-gyro.conf"
-if [[ ! -f "${CONF_PATH}" ]]; then
-  install -Dm644 /dev/null "${CONF_PATH}"
-  curl -fsSL "${RAW_BASE}/etc/phonie-gyro.conf.default" -o "${CONF_PATH}"
-fi
-# Ensure a [ui] section with lang
-grep -q '^\[ui\]' "${CONF_PATH}" 2>/dev/null || printf "\n[ui]\n" >> "${CONF_PATH}"
-if grep -q '^lang=' "${CONF_PATH}"; then
-  sed -i "s/^lang=.*/lang=${LANG_CHOICE}/" "${CONF_PATH}"
-else
-  echo "lang=${LANG_CHOICE}" >> "${CONF_PATH}"
-fi
-
-# systemd unit (template %USER%)
-SERVICE_NAME="phonie-gyro.service"
-TMP_SERVICE="$(mktemp)"
-curl -fsSL "${RAW_BASE}/systemd/${SERVICE_NAME}" -o "${TMP_SERVICE}"
-sed -i "s/%USER%/${SERVICE_USER}/g" "${TMP_SERVICE}"
-install -Dm644 "${TMP_SERVICE}" "/etc/systemd/system/${SERVICE_NAME}"
-rm -f "${TMP_SERVICE}"
-
-msg systemd_ops
-systemctl daemon-reload
-if [[ -z "${NO_START:-}" ]]; then
-  systemctl enable --now "${SERVICE_NAME}"
-else
-  systemctl enable "${SERVICE_NAME}"
-fi
-
+say finished
 echo
-msg finished
-echo "$(msg user_line)${SERVICE_USER}"
-msg setup_helper
-msg live_logs
-msg maybe_reboot
+echo "Repo: https://github.com/${GH_USER}/${GH_REPO}  (branch: ${GH_BRANCH})"
