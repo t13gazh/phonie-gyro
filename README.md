@@ -32,7 +32,7 @@ Getestet mit:
 ## Installieren
 ### Schnell (pipe to bash)
 ```bash
-cd; rm install.sh; wget https://raw.githubusercontent.com/t13gazh/phonie-gyro/main/install/install.sh; chmod +x install.sh; ./install.sh
+cd; rm install.sh; wget https://raw.githubusercontent.com/t13gazh/phonie-gyro/main/install/install.sh; chmod +x install.sh; sudo ./install.sh
 ```
 
 **Optionen:**
