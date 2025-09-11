@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+# Phonie-Gyro Setup Assistant (DE/EN)
+import os, sys, time, math, configparser, subprocess
+from smbus import SMBus
+
+CONF_PATH = "/etc/phonie-gyro.conf"
+UNIT_NAME = "phonie-gyro.service"
+MPU_ADDR=0x68; PWR_MGMT_1=0x6B; SMPLRT_DIV=0x19; CONFIG=0x1A; GYRO_CONFIG=0x1B; ACCEL_CONFIG=0x1C; ACCEL_XOUT_H=0x3B
+ACCEL_SENS=16384.0
+
+def get_lang():
+    # from env or config
+    lang = os.environ.get("PHONIE_GYRO_LANG","").strip().lower()
+    if not lang:
+        cp=configparser.ConfigParser()
+        if os.path.exists(CONF_PATH):
+            cp.read(CONF_PATH)
+            lang = cp.get("ui","lang",fallback="en").lower()
+    return "de" if lang.startswith("de") else "en"
+
+LANG = get_lang()
+
+T = {
+"de": {
+ "title": "Phonie-Gyro Setup",
+ "runasroot": "Bitte mit sudo ausführen.",
+ "intro": "Wir richten jetzt Neutral-Lage, Orientierung (Vorne/Rechts) und Empfindlichkeit ein.",
+ "enter": "\n[Enter] weiter … ",
+ "place_neutral": "Stell die Box so hin wie sie normalerweise steht und halte sie ~2 Sekunden ruhig.",
+ "tilt_front":  "Kippe die Box jetzt deutlich nach VORNE und halte kurz.",
+ "tilt_right":  "Kippe die Box jetzt deutlich nach RECHTS und halte kurz.",
+ "hold_front":  "Halte die Box jetzt NACH VORNE gekippt und drücke [Enter].",
+ "hold_right":  "Halte die Box jetzt NACH RECHTS gekippt und drücke [Enter].",
+ "orien_ok":    "➜ Orientierung festgelegt.",
+ "sens_prompt": "Wie empfindlich sollen Kippgesten sein?",
+ "sens_opt":    ["Leicht (reagiert schneller)", "Normal (Empfehlung)", "Stabil (fehlersicher)"],
+ "rearm_prompt":"Wie soll die Box nach einer Geste wieder bereit werden?",
+ "rearm_opt":   ["Sicher: erst wenn sie kurz gerade und ruhig steht", "Bequem: wenn sie einfach ruhig liegt"],
+ "fine_q":      "Möchtest du optionale Feineinstellungen ändern?",
+ "neutral_deg": "Wie „gerade“ ist noch neutral? (Grad) [10] ",
+ "neutral_dwell":"Wie lange ruhig halten für „wieder bereit“? (ms) ",
+ "hb_ms":       "Wie oft Status melden (Log)? (ms) [5000] ",
+ "saving":      "Einstellungen werden gespeichert …",
+ "saved":       "✓ Einstellungen gespeichert: ",
+ "restart":     "Dienst wird neu gestartet …",
+ "done":        "Fertig.",
+ "quicktest_q": "Kurztest starten? (zeigt nur erkannte Aktionen, Strg+C zum Beenden) [J/n]: ",
+ "quicktest_i": "Kurztest: es werden nur erkannte Aktionen angezeigt.",
+ "sensor_err":  "Sensor nicht erreichbar. Prüfe I²C (Adresse 0x68), Verkabelung & I²C-Enable.",
+},
+"en": {
+ "title": "Phonie-Gyro Setup",
+ "runasroot": "Please run with sudo.",
+ "intro": "We’ll set neutral pose, orientation (Front/Right) and gesture sensitivity.",
+ "enter": "\nPress [Enter] to continue… ",
+ "place_neutral": "Place the box as it normally stands and keep it still for ~2 seconds.",
+ "tilt_front":  "Now tilt the box clearly to the FRONT and hold briefly.",
+ "tilt_right":  "Now tilt the box clearly to the RIGHT and hold briefly.",
+ "hold_front":  "Hold the box tilted to the FRONT, then press [Enter].",
+ "hold_right":  "Hold the box tilted to the RIGHT, then press [Enter].",
+ "orien_ok":    "➜ Orientation set.",
+ "sens_prompt": "How sensitive should tilt gestures be?",
+ "sens_opt":    ["Light (responds quicker)", "Normal (recommended)", "Stable (safer, needs more tilt)"],
+ "rearm_prompt":"When should it become ready for the next gesture?",
+ "rearm_opt":   ["Safe: only after briefly straight & still", "Convenient: when just still (less strict)"],
+ "fine_q":      "Do you want to adjust optional fine settings?",
+ "neutral_deg": "How much is still considered “straight”? (degrees) [10] ",
+ "neutral_dwell":"How long to keep still to be “ready again”? (ms) ",
+ "hb_ms":       "How often to print status (log)? (ms) [5000] ",
+ "saving":      "Saving settings …",
+ "saved":       "✓ Settings saved: ",
+ "restart":     "Restarting service …",
+ "done":        "Done.",
+ "quicktest_q": "Start a short test? (shows only recognized actions, Ctrl+C to stop) [Y/n]: ",
+ "quicktest_i": "Short test: only recognized actions will be printed.",
+ "sensor_err":  "Sensor not reachable. Check I²C (address 0x68), wiring & I²C enable.",
+}
+}[LANG]
+
+def press_enter(msg): input(f"\n{msg}\n{T['enter']}")
+
+def i2c(): return SMBus(1)
+def i2c_write(bus,r,v): bus.write_byte_data(MPU_ADDR,r,v)
+def i2c_read_block(bus,r,n): return bus.read_i2c_block_data(MPU_ADDR,r,n)
+def mpu_init(bus):
+    i2c_write(bus,PWR_MGMT_1,0x00); time.sleep(0.05)
+    i2c_write(bus,SMPLRT_DIV,0x07); i2c_write(bus,CONFIG,0x02)
+    i2c_write(bus,GYRO_CONFIG,0x00); i2c_write(bus,ACCEL_CONFIG,0x00)
+def read_accel(bus):
+    d=i2c_read_block(bus,ACCEL_XOUT_H,6)
+    def i16(h,l): v=(h<<8)|l; return v-65536 if v&0x8000 else v
+    ax=i16(d[0],d[1])/ACCEL_SENS; ay=i16(d[2],d[3])/ACCEL_SENS; az=i16(d[4],d[5])/ACCEL_SENS
+    return ax, ay, az
+
+def norm(v):
+    x,y,z=v; n=(x*x+y*y+z*z)**0.5
+    return (x/n,y/n,z/n) if n>0 else (0.0,0.0,0.0)
+def dot(a,b): return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
+def cross(a,b): return (a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0])
+def clamp(x,lo,hi): return lo if x<lo else hi if x>hi else x
+def angle_about_axis(a,g0,g):
+    num = dot(a, cross(g0, g))
+    den = clamp(dot(g0, g), -1.0, 1.0)
+    return math.degrees(math.atan2(num, den))
+
+def collect_mean(bus, seconds=2.0, hz=30):
+    N=max(1,int(seconds*hz)); sx=sy=sz=0.0
+    for _ in range(N):
+        ax,ay,az=read_accel(bus); sx+=ax; sy+=ay; sz+=az; time.sleep(1.0/hz)
+    return (sx/N, sy/N, sz/N)
+
+def collect_tilt(bus, base_g, seconds=1.0, hz=35):
+    aP=(1,0,0); aR=(0,1,0); dpM=drM=0.0
+    for _ in range(int(seconds*hz)):
+        ax,ay,az=read_accel(bus); mag=(ax*ax+ay*ay+az*az)**0.5
+        if 0.6<mag<1.4:
+            g=(ax/mag,ay/mag,az/mag)
+            dp=angle_about_axis(aP, base_g, g); dr=angle_about_axis(aR, base_g, g)
+            dpM=max(dpM,abs(dp)); drM=max(drM,abs(dr))
+        time.sleep(1.0/hz)
+    return dpM, drM
+
+def instant_dpdr(bus, base_g):
+    ax,ay,az=read_accel(bus); mag=(ax*ax+ay*ay+az*az)**0.5
+    if mag==0: return 0.0,0.0
+    g=(ax/mag,ay/mag,az/mag)
+    aP=(1,0,0); aR=(0,1,0)
+    dp=angle_about_axis(aP, base_g, g); dr=angle_about_axis(aR, base_g, g)
+    return dp,dr
+
+def write_conf(conf):
+    cp=configparser.ConfigParser()
+    if os.path.exists(CONF_PATH): cp.read(CONF_PATH)
+    for sec,items in conf.items():
+        if not cp.has_section(sec): cp.add_section(sec)
+        for k,v in items.items(): cp.set(sec,k,str(v))
+    with open(CONF_PATH,"w") as f: cp.write(f)
+    print(f"{T['saved']}{CONF_PATH}")
+
+def restart_service():
+    os.system("systemctl daemon-reload")
+    os.system(f"systemctl restart {UNIT_NAME}")
+
+def short_test():
+    print("\n" + T['quicktest_i'])
+    print("Ctrl+C / Strg+C …\n")
+    cmd = ["bash","-lc", f"journalctl -u {UNIT_NAME} -f -n 0 | grep -E 'ACTION|ARM '"]
+    try: subprocess.run(cmd, check=False)
+    except KeyboardInterrupt: pass
+
+def ask_yesno(prompt, default_yes=True):
+    d = "J/n" if LANG=="de" else "Y/n"
+    s=input(f"{prompt} [{d}]: ").strip().lower()
+    if s=="": return default_yes
+    return s in ("j","ja","y","yes")
+
+def main():
+    if os.geteuid()!=0:
+        print(T["runasroot"]); sys.exit(1)
+    print(T["title"]); print("="*len(T["title"]))
+    print(T["intro"])
+
+    try:
+        bus=SMBus(1); mpu_init(bus)
+    except Exception as e:
+        print(T["sensor_err"]); print("Error:",e); sys.exit(2)
+
+    press_enter(T["place_neutral"])
+    base_g = norm(collect_mean(bus,2.0,30))
+
+    press_enter(T["tilt_front"])
+    dpF, drF = collect_tilt(bus, base_g, 1.0, 35)
+    press_enter(T["tilt_right"])
+    dpR, drR = collect_tilt(bus, base_g, 1.0, 35)
+
+    pitch_is_pitch = (dpF >= drF)
+    roll_is_roll   = (drR >= dpR)
+    swap_axes = not (pitch_is_pitch and roll_is_roll)
+
+    press_enter(T["hold_front"])
+    dp,dr = instant_dpdr(bus, base_g)
+    if swap_axes: dp,dr = dr,dp
+    pitch_sign = +1 if dp>=0 else -1
+
+    press_enter(T["hold_right"])
+    dp,dr = instant_dpdr(bus, base_g)
+    if swap_axes: dp,dr = dr,dp
+    roll_sign = +1 if dr>=0 else -1
+
+    print("\n" + T["orien_ok"])
+
+    # Sensitivity
+    print("\n" + T["sens_prompt"])
+    opts=T["sens_opt"]
+    for i,o in enumerate(opts,1): print(f"  {i}) {o}")
+    sel=input(" [1-3, default 2]: ").strip()
+    idx = int(sel)-1 if sel.isdigit() and 1<=int(sel)<=3 else 1
+    if idx==0:
+        PITCH_TRIG, ROLL_TRIG, AXIS_MARGIN, DWELL, DEBOUNCE = 14,12,6,280,850
+    elif idx==1:
+        PITCH_TRIG, ROLL_TRIG, AXIS_MARGIN, DWELL, DEBOUNCE = 16,14,8,300,900
+    else:
+        PITCH_TRIG, ROLL_TRIG, AXIS_MARGIN, DWELL, DEBOUNCE = 18,16,10,350,1100
+
+    # Rearm
+    print("\n" + T["rearm_prompt"])
+    for i,o in enumerate(T["rearm_opt"],1): print(f"  {i}) {o}")
+    sel=input(" [1-2, default 1]: ").strip()
+    rearm_mode = "neutral_only" if (sel=="" or sel=="1") else "neutral+stable"
+
+    # Optional fine tuning
+    neutral_deg=10
+    neutral_dwell_ms=700 if rearm_mode=="neutral_only" else 400
+    heartbeat_ms=5000
+    if ask_yesno("\n" + T["fine_q"], False):
+        s=input(T["neutral_deg"]).strip();  neutral_deg=int(s) if s else neutral_deg
+        s=input(T["neutral_dwell"]).strip();neutral_dwell_ms=int(s) if s else neutral_dwell_ms
+        s=input(T["hb_ms"]).strip();        heartbeat_ms=int(s) if s else heartbeat_ms
+
+    print("\n" + T["saving"])
+    conf = {
+      "orientation": {
+        "swap_axes": str(swap_axes).lower(),
+        "pitch_sign": str(pitch_sign),
+        "roll_sign": str(roll_sign),
+      },
+      "gestures": {
+        "roll_trig": str(ROLL_TRIG),
+        "pitch_trig": str(PITCH_TRIG),
+        "axis_margin": str(AXIS_MARGIN),
+        "gesture_dwell_ms": str(DWELL),
+        "debounce_ms": str(DEBOUNCE),
+        "neutral_deg": str(neutral_deg),
+        "neutral_dwell_ms": str(neutral_dwell_ms),
+        "warmup_ms": "2000",
+        "rearm_mode": rearm_mode
+      },
+      "filter": {
+        "loop_hz": "25",
+        "alpha": "0.16",
+        "stable_window_ms": "1200",
+        "step_max_deg": "0.8",
+        "g_min": "0.7",
+        "g_max": "1.3",
+      },
+      "logging": {
+        "heartbeat_ms": str(heartbeat_ms),
+        "csv_path": ""
+      },
+      "ui": {
+        "lang": LANG
+      }
+    }
+    write_conf(conf)
+
+    print(T["restart"])
+    restart_service()
+    print(T["done"])
+
+    if ask_yesno("\n"+T["quicktest_q"], True):
+        short_test()
+
+if __name__=="__main__":
+    main()
