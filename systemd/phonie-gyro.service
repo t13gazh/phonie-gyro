@@ -4,15 +4,13 @@ After=network.target sound.target
 
 [Service]
 Type=simple
-User=%USER%
-Group=%USER%
-EnvironmentFile=-/etc/phonie-gyro.conf
-ExecStart=/usr/bin/env python3 /usr/local/bin/phonie-gyro.py
-Restart=on-failure
+User=%SERVICE_USER%
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/local/bin/phonie-gyro
+Restart=always
 RestartSec=2
-Nice=5
-IOSchedulingClass=best-effort
-IOSchedulingPriority=6
+StandardOutput=journal
+StandardError=journal
 
 [Install]
 WantedBy=multi-user.target
