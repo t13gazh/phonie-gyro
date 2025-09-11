@@ -110,12 +110,7 @@ Tested with:
 ### Install
 **Quick**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/t13gazh/phonie-gyro/main/install/install.sh
-```
-
-**Safer**
-```bash
-curl -fsSL -o install.sh https://raw.githubusercontent.com/t13gazh/phonie-gyro/main/install/install.sh
+cd; rm install.sh; wget https://raw.githubusercontent.com/t13gazh/phonie-gyro/main/install/install.sh; chmod +x install.sh; sudo ./install.sh
 ```
 
 **Options:**
