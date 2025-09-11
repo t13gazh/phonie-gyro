@@ -1,0 +1,18 @@
+[Unit]
+Description=Phoniebox Gyro Control (MPU-6050 -> MPD)
+After=network.target sound.target
+
+[Service]
+Type=simple
+User=%USER%
+Group=%USER%
+EnvironmentFile=-/etc/phonie-gyro.conf
+ExecStart=/usr/bin/env python3 /usr/local/bin/phonie-gyro.py
+Restart=on-failure
+RestartSec=2
+Nice=5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+
+[Install]
+WantedBy=multi-user.target
