@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Phonie-Gyro Uninstaller v1.0.0
+# Phonie-Gyro Uninstaller v1.1.0
 # Gyroscope Control for Phoniebox
 # Author: t13gazh
 # Repository: https://github.com/t13gazh/phonie-gyro
@@ -8,7 +8,7 @@
 set -e
 
 # Configuration
-VERSION="1.0.0"
+VERSION="1.1.0"
 LOG_FILE="/var/log/phonie-gyro-uninstall.log"
 INSTALL_DIR="/usr/local/bin"
 SERVICE_DIR="/etc/systemd/system"

@@ -1,5 +1,5 @@
 {
-  "welcome": "Phonie-Gyro Installer v1.0.0",
+  "welcome": "Phonie-Gyro Installer v1.1.0",
   "welcome_subtitle": "Gyroskop-Steuerung für Phoniebox",
   "checking_root": "Prüfe Root-Rechte...",
   "root_required": "Dieses Script muss als Root ausgeführt werden. Verwende 'sudo'.",

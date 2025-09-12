@@ -4,7 +4,7 @@
 
 Erweitere deine Phoniebox um eine intuitive Gestensteuerung! Kippe die Box einfach in verschiedene Richtungen, um die Musik zu steuern.
 
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://github.com/t13gazh/phonie-gyro)
+[![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](https://github.com/t13gazh/phonie-gyro)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Raspberry Pi](https://img.shields.io/badge/Raspberry%20Pi-compatible-red.svg)](https://www.raspberrypi.org/)
 
@@ -65,19 +65,28 @@ curl -sSL https://raw.githubusercontent.com/t13gazh/phonie-gyro/main/phonie-gyro
 
 ### Detaillierte Anleitung
 
-Siehe [Hardware-Setup-Anleitung](docs/hardware-setup.md) für eine vollständige Anleitung mit Bildern und Troubleshooting.
+Siehe [Hardware-Setup-Anleitung](docs/de/hardware-setup.md) für eine vollständige Anleitung mit Bildern und Troubleshooting.
 
 ## ⚙️ Konfiguration
 
 ### Einrichtungsassistent
 
-Nach der Installation startet automatisch der Einrichtungsassistent:
-
+**Automatische Installation (nicht-interaktiv)**:
+```bash
+curl -sSL https://raw.githubusercontent.com/t13gazh/phonie-gyro/main/phonie-gyro-install.sh | sudo bash
+```
+Nach der Installation starte den Einrichtungsassistenten manuell:
 ```bash
 sudo /usr/local/bin/phonie-gyro-setup
 ```
 
-**Schritte**:
+**Interaktive Installation**:
+```bash
+sudo ./phonie-gyro-install.sh
+```
+Der Einrichtungsassistent startet automatisch nach der Installation.
+
+**Kalibrierungsschritte**:
 1. **Neutral-Position**: Halte die Box in der gewünschten Grundposition still
 2. **Vorne-Kippen**: Kippe die Box deutlich nach vorne
 3. **Rechts-Kippen**: Kippe die Box deutlich nach rechts
@@ -162,7 +171,7 @@ sudo /usr/local/bin/phonie-gyro-setup
 
 ### Vollständige Troubleshooting-Anleitung
 
-Siehe [Troubleshooting-Guide](docs/troubleshooting.md) für detaillierte Lösungen.
+Siehe [Troubleshooting-Guide](docs/de/troubleshooting.md) für detaillierte Lösungen.
 
 ## 📊 Logging und Monitoring
 
@@ -220,6 +229,13 @@ tail -f /var/log/phonie-gyro-data.csv
 
 ## 📝 Changelog
 
+### Version 1.1.0
+- **Bugfixes**: Installationsscript hängt nicht mehr
+- **Neue Features**: Nicht-interaktive Installation über curl
+- **Verbesserungen**: Bessere Fehlerbehandlung und Interaktivitätserkennung
+- **Dokumentation**: Vollständige mehrsprachige Dokumentation
+- **Setup-Assistent**: Automatische Erkennung von interaktiven/nicht-interaktiven Modi
+
 ### Version 1.0.0
 - Erste stabile Version
 - Mehrsprachige Unterstützung (DE/EN)
@@ -243,7 +259,7 @@ Dieses Projekt steht unter der MIT-Lizenz. Siehe [LICENSE](LICENSE) für Details
 
 Falls du Probleme findest:
 
-1. Überprüfe die [Troubleshooting-Anleitung](docs/troubleshooting.md)
+1. Überprüfe die [Troubleshooting-Anleitung](docs/de/troubleshooting.md)
 2. Sammle Logs: `journalctl -u phonie-gyro --since "1 hour ago"`
 3. Erstelle ein [Issue](https://github.com/t13gazh/phonie-gyro/issues) mit:
    - Beschreibung des Problems

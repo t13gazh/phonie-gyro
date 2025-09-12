@@ -70,8 +70,7 @@ curl -sSL https://raw.githubusercontent.com/t13gazh/phonie-gyro/main/phonie-gyro
 
 ### 3. Calibration
 
-After installation, the setup assistant starts automatically:
-
+**After automatic installation**:
 ```bash
 sudo /usr/local/bin/phonie-gyro-setup
 ```

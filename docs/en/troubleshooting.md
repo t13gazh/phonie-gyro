@@ -91,6 +91,16 @@ sudo /usr/local/bin/phonie-gyro-setup
 # Make sure to tilt the box exactly in the specified directions
 ```
 
+### 5.1. Setup Assistant Doesn't Start Automatically
+
+**Symptom**: After installation, the setup assistant doesn't start automatically
+
+**Solution**:
+```bash
+# Start setup assistant manually
+sudo /usr/local/bin/phonie-gyro-setup
+```
+
 ### 6. Service Running but MPD Not Responding
 
 **Symptom**: Gestures are recognized but music is not controlled

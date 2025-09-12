@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Phonie-Gyro Installer v1.0.0
+# Phonie-Gyro Installer v1.1.0
 # Gyroscope Control for Phoniebox
 # Author: t13gazh
 # Repository: https://github.com/t13gazh/phonie-gyro
@@ -8,7 +8,7 @@
 set -e
 
 # Configuration
-VERSION="1.0.0"
+VERSION="1.1.0"
 REPO_URL="https://raw.githubusercontent.com/t13gazh/phonie-gyro/main"
 LOG_FILE="/var/log/phonie-gyro-install.log"
 INSTALL_DIR="/usr/local/bin"
@@ -39,7 +39,7 @@ detect_language() {
 load_translations() {
     # Embedded translations to avoid dependency on external files
     if [[ "$LANGUAGE" == "de" ]]; then
-        T_welcome="Phonie-Gyro Installer v1.0.0"
+        T_welcome="Phonie-Gyro Installer v1.1.0"
         T_welcome_subtitle="Gyroskop-Steuerung für Phoniebox"
         T_checking_root="Prüfe Root-Rechte..."
         T_root_required="Dieses Script muss als Root ausgeführt werden. Verwende 'sudo'."
@@ -84,7 +84,7 @@ load_translations() {
         T_warning="Warnung"
         T_info="Info"
     else
-        T_welcome="Phonie-Gyro Installer v1.0.0"
+        T_welcome="Phonie-Gyro Installer v1.1.0"
         T_welcome_subtitle="Gyroscope Control for Phoniebox"
         T_checking_root="Checking root privileges..."
         T_root_required="This script must be run as root. Use 'sudo'."

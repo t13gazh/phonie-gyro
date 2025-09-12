@@ -4,7 +4,7 @@
 
 Extend your Phoniebox with intuitive gesture control! Simply tilt the box in different directions to control the music.
 
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://github.com/t13gazh/phonie-gyro)
+[![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](https://github.com/t13gazh/phonie-gyro)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Raspberry Pi](https://img.shields.io/badge/Raspberry%20Pi-compatible-red.svg)](https://www.raspberrypi.org/)
 
@@ -71,13 +71,22 @@ See [Hardware Setup Guide](hardware-setup.md) for a complete guide with pictures
 
 ### Setup Assistant
 
-After installation, the setup assistant starts automatically:
-
+**Automatic Installation (non-interactive)**:
+```bash
+curl -sSL https://raw.githubusercontent.com/t13gazh/phonie-gyro/main/phonie-gyro-install.sh | sudo bash
+```
+After installation, start the setup assistant manually:
 ```bash
 sudo /usr/local/bin/phonie-gyro-setup
 ```
 
-**Steps**:
+**Interactive Installation**:
+```bash
+sudo ./phonie-gyro-install.sh
+```
+The setup assistant starts automatically after installation.
+
+**Calibration Steps**:
 1. **Neutral Position**: Hold the box still in the desired base position
 2. **Forward Tilt**: Tilt the box clearly forward
 3. **Right Tilt**: Tilt the box clearly to the right
@@ -219,6 +228,13 @@ tail -f /var/log/phonie-gyro-data.csv
 - No compatibility with other I2C devices on the same pins
 
 ## 📝 Changelog
+
+### Version 1.1.0
+- **Bugfixes**: Installation script no longer hangs
+- **New Features**: Non-interactive installation via curl
+- **Improvements**: Better error handling and interactivity detection
+- **Documentation**: Complete multilingual documentation
+- **Setup Assistant**: Automatic detection of interactive/non-interactive modes
 
 ### Version 1.0.0
 - First stable version

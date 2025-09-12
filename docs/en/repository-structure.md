@@ -64,11 +64,20 @@ phonie-gyro/
 The repository is used via installation scripts:
 
 ```bash
-# Installation
+# Automatic installation (non-interactive)
 curl -sSL https://raw.githubusercontent.com/t13gazh/phonie-gyro/main/phonie-gyro-install.sh | sudo bash
+
+# Interactive installation
+sudo ./phonie-gyro-install.sh
 
 # Uninstallation
 curl -sSL https://raw.githubusercontent.com/t13gazh/phonie-gyro/main/phonie-gyro-uninstall.sh | sudo bash
+```
+
+**After installation**:
+```bash
+# Start setup assistant manually (for automatic installation)
+sudo /usr/local/bin/phonie-gyro-setup
 ```
 
 ## Development
@@ -87,7 +96,7 @@ The project uses Semantic Versioning (SemVer):
 - **MINOR**: New features (backward compatible)
 - **PATCH**: Bug fixes (backward compatible)
 
-Current version: **1.0.0**
+Current version: **1.1.0**
 
 ## Multilingual Support
 
