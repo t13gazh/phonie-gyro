@@ -1,0 +1,369 @@
+#!/bin/bash
+
+# Phonie-Gyro Installer v1.0.0
+# Gyroscope Control for Phoniebox
+# Author: t13gazh
+# Repository: https://github.com/t13gazh/phonie-gyro
+
+set -e
+
+# Configuration
+VERSION="1.0.0"
+REPO_URL="https://raw.githubusercontent.com/t13gazh/phonie-gyro/main"
+LOG_FILE="/var/log/phonie-gyro-install.log"
+INSTALL_DIR="/usr/local/bin"
+SERVICE_DIR="/etc/systemd/system"
+CONFIG_DIR="/etc"
+SERVICE_NAME="phonie-gyro.service"
+SCRIPT_NAME="phonie-gyro.py"
+SETUP_SCRIPT="phonie-gyro-setup"
+CONFIG_FILE="phonie-gyro.conf"
+
+# Colors for output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m' # No Color
+
+# Language detection and translation loading
+detect_language() {
+    local lang=$(locale | grep LANG= | cut -d= -f2 | cut -d_ -f1)
+    if [[ "$lang" == "de" ]]; then
+        LANGUAGE="de"
+    else
+        LANGUAGE="en"
+    fi
+}
+
+load_translations() {
+    local trans_file="translations/${LANGUAGE}.json"
+    if [[ -f "$trans_file" ]]; then
+        # Simple JSON parsing for key-value pairs
+        while IFS= read -r line; do
+            if [[ $line =~ \"([^\"]+)\":\s*\"([^\"]+)\" ]]; then
+                local key="${BASH_REMATCH[1]}"
+                local value="${BASH_REMATCH[2]}"
+                eval "T_${key}='${value}'"
+            fi
+        done < "$trans_file"
+    else
+        # Fallback to English if translation file not found
+        LANGUAGE="en"
+        load_translations
+    fi
+}
+
+# Logging functions
+log() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE"
+}
+
+log_error() {
+    echo -e "${RED}[ERROR]${NC} $1" | tee -a "$LOG_FILE"
+}
+
+log_success() {
+    echo -e "${GREEN}[SUCCESS]${NC} $1" | tee -a "$LOG_FILE"
+}
+
+log_warning() {
+    echo -e "${YELLOW}[WARNING]${NC} $1" | tee -a "$LOG_FILE"
+}
+
+log_info() {
+    echo -e "${BLUE}[INFO]${NC} $1" | tee -a "$LOG_FILE"
+}
+
+# User input functions
+ask_yes_no() {
+    local prompt="$1"
+    local default="${2:-n}"
+    local response
+    
+    while true; do
+        if [[ "$default" == "y" ]]; then
+            read -p "$prompt [Y/n]: " response
+        else
+            read -p "$prompt [y/N]: " response
+        fi
+        
+        response=${response:-$default}
+        case $response in
+            [Yy]* ) return 0;;
+            [Nn]* ) return 1;;
+            * ) echo "Please answer yes or no.";;
+        esac
+    done
+}
+
+# System checks
+check_root() {
+    if [[ $EUID -ne 0 ]]; then
+        log_error "$T_root_required"
+        exit 1
+    fi
+    log_success "Root privileges confirmed"
+}
+
+check_system() {
+    log_info "$T_checking_system"
+    
+    if [[ ! -f /etc/os-release ]]; then
+        log_error "$T_system_not_supported"
+        exit 1
+    fi
+    
+    source /etc/os-release
+    if [[ "$ID" != "raspbian" && "$ID" != "debian" ]]; then
+        log_error "$T_system_not_supported"
+        exit 1
+    fi
+    
+    log_success "$T_system_ok"
+}
+
+# Installation management
+check_existing_installation() {
+    log_info "$T_checking_existing"
+    
+    local installed_version=""
+    local config_exists=false
+    local service_exists=false
+    
+    if [[ -f "$INSTALL_DIR/$SCRIPT_NAME" ]]; then
+        # Try to extract version from script
+        installed_version=$(grep -o 'VERSION="[^"]*"' "$INSTALL_DIR/$SCRIPT_NAME" 2>/dev/null | cut -d'"' -f2 || echo "unknown")
+        service_exists=true
+    fi
+    
+    if [[ -f "$CONFIG_DIR/$CONFIG_FILE" ]]; then
+        config_exists=true
+    fi
+    
+    if [[ "$service_exists" == true || "$config_exists" == true ]]; then
+        echo
+        log_warning "$T_existing_found"
+        echo "  $T_version_installed: $installed_version"
+        echo "  $T_version_available: $VERSION"
+        echo
+        
+        if ask_yes_no "$T_update_question" "y"; then
+            return 0  # Continue with update
+        else
+            if ask_yes_no "$T_force_install_question" "n"; then
+                return 0  # Continue with force install
+            else
+                log_info "Installation cancelled by user"
+                exit 0
+            fi
+        fi
+    fi
+    
+    return 0  # No existing installation
+}
+
+backup_existing_config() {
+    if [[ -f "$CONFIG_DIR/$CONFIG_FILE" ]]; then
+        log_info "$T_backup_config"
+        cp "$CONFIG_DIR/$CONFIG_FILE" "$CONFIG_DIR/$CONFIG_FILE.backup.$(date +%Y%m%d_%H%M%S)"
+    fi
+}
+
+# Dependency installation
+install_dependencies() {
+    log_info "$T_installing_dependencies"
+    
+    echo "$T_dependencies_system:"
+    echo "  - i2c-tools"
+    echo "  - python3-pip"
+    echo "  - python3-smbus"
+    echo
+    echo "$T_dependencies_python:"
+    echo "  - adafruit-circuitpython-mpu6050"
+    echo
+    
+    if ! ask_yes_no "Install these dependencies?" "y"; then
+        log_error "Dependency installation cancelled"
+        exit 1
+    fi
+    
+    # Update package list
+    apt-get update
+    
+    # Install system packages
+    apt-get install -y i2c-tools python3-pip python3-smbus
+    
+    # Install Python package
+    pip3 install adafruit-circuitpython-mpu6050
+    
+    log_success "Dependencies installed successfully"
+}
+
+# I2C management
+check_i2c() {
+    log_info "$T_i2c_check"
+    
+    if ! grep -q "^dtparam=i2c_arm=on" /boot/config.txt; then
+        log_warning "$T_i2c_not_enabled"
+        return 1
+    fi
+    
+    log_success "I2C is already enabled"
+    return 0
+}
+
+enable_i2c() {
+    log_warning "$T_i2c_warning"
+    echo "  $T_i2c_warning_gpio3"
+    echo "  $T_i2c_warning_gpio2"
+    echo "  $T_i2c_warning_pullup"
+    echo
+    
+    if ! ask_yes_no "$T_i2c_enable_question" "y"; then
+        log_error "I2C activation required for MPU6050"
+        exit 1
+    fi
+    
+    log_info "$T_i2c_enabling"
+    
+    # Enable I2C using raspi-config
+    raspi-config nonint do_i2c 0
+    
+    # Also ensure it's in config.txt
+    if ! grep -q "^dtparam=i2c_arm=on" /boot/config.txt; then
+        echo "dtparam=i2c_arm=on" >> /boot/config.txt
+    fi
+    
+    log_success "$T_i2c_enabled"
+    REBOOT_REQUIRED=true
+}
+
+# File installation
+install_files() {
+    log_info "$T_installing_files"
+    
+    # Create temporary directory
+    local temp_dir=$(mktemp -d)
+    cd "$temp_dir"
+    
+    # Download files
+    wget -q "$REPO_URL/src/$SCRIPT_NAME"
+    wget -q "$REPO_URL/src/$SETUP_SCRIPT"
+    wget -q "$REPO_URL/src/$CONFIG_FILE"
+    wget -q "$REPO_URL/src/$SERVICE_NAME"
+    
+    # Make scripts executable
+    chmod +x "$SCRIPT_NAME" "$SETUP_SCRIPT"
+    
+    # Install files
+    cp "$SCRIPT_NAME" "$INSTALL_DIR/"
+    cp "$SETUP_SCRIPT" "$INSTALL_DIR/"
+    cp "$CONFIG_FILE" "$CONFIG_DIR/"
+    cp "$SERVICE_NAME" "$SERVICE_DIR/"
+    
+    # Cleanup
+    cd /
+    rm -rf "$temp_dir"
+    
+    log_success "Files installed successfully"
+}
+
+# Service management
+configure_service() {
+    log_info "$T_service_config"
+    
+    # Reload systemd
+    systemctl daemon-reload
+    
+    # Enable service
+    systemctl enable "$SERVICE_NAME"
+    
+    if ask_yes_no "$T_service_enable_question" "y"; then
+        systemctl start "$SERVICE_NAME"
+        log_success "$T_service_enabled"
+    else
+        log_info "Service installed but not started"
+    fi
+}
+
+# Main installation process
+main() {
+    # Initialize logging
+    echo "=== Phonie-Gyro Installation Log ===" > "$LOG_FILE"
+    log "Starting installation process"
+    
+    # Detect language and load translations
+    detect_language
+    load_translations
+    
+    # Welcome message
+    echo
+    echo -e "${BLUE}================================${NC}"
+    echo -e "${BLUE}  $T_welcome${NC}"
+    echo -e "${BLUE}  $T_welcome_subtitle${NC}"
+    echo -e "${BLUE}================================${NC}"
+    echo
+    
+    # System checks
+    check_root
+    check_system
+    
+    # Check for existing installation
+    check_existing_installation
+    
+    # Backup existing config if present
+    backup_existing_config
+    
+    # Install dependencies
+    install_dependencies
+    
+    # Check and enable I2C
+    if ! check_i2c; then
+        enable_i2c
+    fi
+    
+    # Install files
+    install_files
+    
+    # Configure service
+    configure_service
+    
+    # Reboot check
+    if [[ "$REBOOT_REQUIRED" == true ]]; then
+        echo
+        log_warning "$T_reboot_required"
+        if ask_yes_no "$T_reboot_question" "y"; then
+            log_info "Rebooting system..."
+            reboot
+        else
+            log_info "Please reboot manually when ready"
+        fi
+    fi
+    
+    # Start setup assistant
+    echo
+    log_info "$T_setup_starting"
+    if [[ -f "$INSTALL_DIR/$SETUP_SCRIPT" ]]; then
+        "$INSTALL_DIR/$SETUP_SCRIPT"
+    else
+        log_warning "Setup script not found, skipping automatic setup"
+    fi
+    
+    # Final message
+    echo
+    log_success "$T_installation_complete"
+    echo
+    echo "Next steps:"
+    echo "1. Run the setup assistant: sudo $INSTALL_DIR/$SETUP_SCRIPT"
+    echo "2. Check service status: systemctl status $SERVICE_NAME"
+    echo "3. View logs: journalctl -u $SERVICE_NAME -f"
+    echo
+    echo "$T_log_location: $LOG_FILE"
+}
+
+# Error handling
+trap 'log_error "Installation failed at line $LINENO"; exit 1' ERR
+
+# Run main function
+main "$@"

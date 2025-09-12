@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+import os, sys, time, math, configparser, json, locale
+from smbus import SMBus
+
+CONF_PATH = "/etc/phonie-gyro.conf"
+MPU_ADDR=0x68; PWR_MGMT_1=0x6B; SMPLRT_DIV=0x19; CONFIG=0x1A; GYRO_CONFIG=0x1B; ACCEL_CONFIG=0x1C; ACCEL_XOUT_H=0x3B
+ACCEL_SENS=16384.0
+
+# Translation system
+def detect_language():
+    try:
+        lang = locale.getdefaultlocale()[0]
+        if lang and lang.startswith('de'):
+            return 'de'
+    except:
+        pass
+    return 'en'
+
+def load_translations():
+    lang = detect_language()
+    translations = {
+        'de': {
+            'title': 'Phonie-Gyro Setup Assistent',
+            'subtitle': 'Dieser Assistent richtet Orientierung, Gesten-Richtung und Sensibilität ein.',
+            'instruction': 'Lege die Box auf die gewünschte Stand-/Neutral-Position.',
+            'sudo_required': 'Bitte mit sudo ausführen.',
+            'neutral_instruction': 'Stell die Box in NEUTRAL und halte sie still (~2 s).',
+            'neutral_captured': 'Neutral erfasst: base_g≈({:.2f},{:.2f},{:.2f})',
+            'forward_instruction': 'Kippe die Box jetzt deutlich nach VORNE und halte kurz (~1 s).',
+            'forward_measurement': 'Messung vorne: max |dP|={:.1f}, |dR|={:.1f} → {} Achse dominiert',
+            'right_instruction': 'Kippe die Box jetzt deutlich nach RECHTS und halte kurz (~1 s).',
+            'right_measurement': 'Messung rechts: max |dP|={:.1f}, |dR|={:.1f} → {} Achse dominiert',
+            'orientation_detected': 'Erkannte Orientierung: SWAP_AXES={}  PITCH_SIGN={}  ROLL_SIGN={}',
+            'forward_repeat': 'Noch einmal kurz NACH VORNE kippen, dann [Enter] während du vorne hältst.',
+            'right_repeat': 'Noch einmal kurz NACH RECHTS kippen, dann [Enter] während du rechts hältst.',
+            'sensitivity_choice': 'Wähle Sensibilität:',
+            'sensitivity_light': 'Leicht (kleine Kippwinkel, schnell)',
+            'sensitivity_medium': 'Mittel (empfohlen)',
+            'sensitivity_robust': 'Robust (größere Winkel, fehlsicher)',
+            'rearm_choice': 'Re-Arm Verhalten:',
+            'rearm_neutral_only': 'Nur in Neutral (fehlsicher)',
+            'rearm_neutral_stable': 'Neutral + Auto-Stabil (re-armed auch bei ruhigen kleinen Drifts)',
+            'fine_settings': 'Optionale Feineinstellungen (leer lassen für Defaults):',
+            'neutral_window': 'Neutral-Fenster (°)',
+            'neutral_dwell': 'Neutral-Haltezeit zum Re-Arm (ms)',
+            'heartbeat_interval': 'Heartbeat-Intervall (ms)',
+            'g_min': 'G-MIN (Sample-Gate)',
+            'g_max': 'G-MAX (Sample-Gate)',
+            'config_saved': '✓ Konfiguration gespeichert: {}',
+            'service_restart': 'Dienst neu laden & starten …',
+            'setup_complete': '✓ Fertig. Mit `journalctl -u phonie-gyro -f` kannst du live prüfen.',
+            'setup_tip': 'Tipp: Wenn Gesten zu leicht/zu schwer feuern → Setup erneut starten und anderes Profil wählen.',
+            'continue_prompt': '[Enter] weiter … ',
+            'choice_prompt': 'Auswahl [1-{}] (Default {}): ',
+            'PITCH': 'PITCH',
+            'ROLL': 'ROLL'
+        },
+        'en': {
+            'title': 'Phonie-Gyro Setup Assistant',
+            'subtitle': 'This assistant configures orientation, gesture direction and sensitivity.',
+            'instruction': 'Place the box in the desired neutral position.',
+            'sudo_required': 'Please run with sudo.',
+            'neutral_instruction': 'Place the box in NEUTRAL position and keep it still (~2 s).',
+            'neutral_captured': 'Neutral captured: base_g≈({:.2f},{:.2f},{:.2f})',
+            'forward_instruction': 'Now tilt the box clearly FORWARD and hold briefly (~1 s).',
+            'forward_measurement': 'Forward measurement: max |dP|={:.1f}, |dR|={:.1f} → {} axis dominates',
+            'right_instruction': 'Now tilt the box clearly to the RIGHT and hold briefly (~1 s).',
+            'right_measurement': 'Right measurement: max |dP|={:.1f}, |dR|={:.1f} → {} axis dominates',
+            'orientation_detected': 'Detected orientation: SWAP_AXES={}  PITCH_SIGN={}  ROLL_SIGN={}',
+            'forward_repeat': 'Once more briefly tilt FORWARD, then [Enter] while holding forward.',
+            'right_repeat': 'Once more briefly tilt RIGHT, then [Enter] while holding right.',
+            'sensitivity_choice': 'Choose sensitivity:',
+            'sensitivity_light': 'Light (small tilt angles, fast)',
+            'sensitivity_medium': 'Medium (recommended)',
+            'sensitivity_robust': 'Robust (larger angles, fail-safe)',
+            'rearm_choice': 'Re-arm behavior:',
+            'rearm_neutral_only': 'Neutral only (fail-safe)',
+            'rearm_neutral_stable': 'Neutral + Auto-stable (re-armed also with quiet small drifts)',
+            'fine_settings': 'Optional fine settings (leave empty for defaults):',
+            'neutral_window': 'Neutral window (°)',
+            'neutral_dwell': 'Neutral hold time for re-arm (ms)',
+            'heartbeat_interval': 'Heartbeat interval (ms)',
+            'g_min': 'G-MIN (Sample gate)',
+            'g_max': 'G-MAX (Sample gate)',
+            'config_saved': '✓ Configuration saved: {}',
+            'service_restart': 'Reloading & restarting service …',
+            'setup_complete': '✓ Done. You can monitor live with `journalctl -u phonie-gyro -f`.',
+            'setup_tip': 'Tip: If gestures fire too easily/too hard → restart setup and choose different profile.',
+            'continue_prompt': '[Enter] continue … ',
+            'choice_prompt': 'Choice [1-{}] (Default {}): ',
+            'PITCH': 'PITCH',
+            'ROLL': 'ROLL'
+        }
+    }
+    return translations.get(lang, translations['en'])
+
+# Load translations
+T = load_translations()
+
+def i2c():
+    return SMBus(1)
+def i2c_write(bus,r,v): bus.write_byte_data(MPU_ADDR,r,v)
+def i2c_read_block(bus,r,n): return bus.read_i2c_block_data(MPU_ADDR,r,n)
+def mpu_init(bus):
+    i2c_write(bus,PWR_MGMT_1,0x00); time.sleep(0.05)
+    i2c_write(bus,SMPLRT_DIV,0x07); i2c_write(bus,CONFIG,0x02)
+    i2c_write(bus,GYRO_CONFIG,0x00); i2c_write(bus,ACCEL_CONFIG,0x00)
+def read_accel(bus):
+    d=i2c_read_block(bus,ACCEL_XOUT_H,6)
+    def i16(h,l): v=(h<<8)|l; return v-65536 if v&0x8000 else v
+    ax=i16(d[0],d[1])/ACCEL_SENS; ay=i16(d[2],d[3])/ACCEL_SENS; az=i16(d[4],d[5])/ACCEL_SENS
+    return ax, ay, az
+
+def norm(v):
+    x,y,z=v; n=(x*x+y*y+z*z)**0.5
+    return (x/n,y/n,z/n) if n>0 else (0.0,0.0,0.0)
+def dot(a,b): return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
+def cross(a,b): return (a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0])
+def clamp(x, lo, hi): return lo if x<lo else hi if x>hi else x
+def angle_about_axis(a, g0, g):
+    num = dot(a, cross(g0, g))
+    den = clamp(dot(g0, g), -1.0, 1.0)
+    return math.degrees(math.atan2(num, den))
+
+def press_enter(msg):
+    input(f"\n{msg}\n{T['continue_prompt']}")
+
+def collect_mean(bus, seconds=2.0, hz=25):
+    N = max(1, int(seconds*hz))
+    sx=sy=sz=0.0
+    for _ in range(N):
+        ax,ay,az=read_accel(bus); sx+=ax; sy+=ay; sz+=az
+        time.sleep(1.0/hz)
+    return (sx/N, sy/N, sz/N)
+
+def collect_tilt(bus, base_g, seconds=1.0, hz=40):
+    axis_pitch=(1.0,0.0,0.0)
+    axis_roll =(0.0,1.0,0.0)
+    dp_max=dr_max=0.0
+    dp_last=dr_last=None,None
+    for _ in range(int(seconds*hz)):
+        ax,ay,az=read_accel(bus)
+        mag = (ax*ax+ay*ay+az*az)**0.5
+        if mag<0.6 or mag>1.4: 
+            time.sleep(1.0/hz); continue
+        g=(ax/mag,ay/mag,az/mag)
+        dp=angle_about_axis(axis_pitch, base_g, g)
+        dr=angle_about_axis(axis_roll , base_g, g)
+        dp_max=max(dp_max, abs(dp)); dr_max=max(dr_max, abs(dr))
+        time.sleep(1.0/hz)
+    return dp_max, dr_max
+
+def choose(prompt, options, default_idx=0):
+    print(f"\n{prompt}")
+    for i,opt in enumerate(options,1):
+        print(f"  {i}) {opt}")
+    while True:
+        s=input(T['choice_prompt'].format(len(options), default_idx+1)).strip()
+        if not s: return default_idx
+        if s.isdigit() and 1<=int(s)<=len(options): return int(s)-1
+
+def write_conf(conf):
+    os.makedirs(os.path.dirname(CONF_PATH), exist_ok=True)
+    cp=configparser.ConfigParser()
+    for sec,items in conf.items():
+        cp[sec]={k:str(v) for k,v in items.items()}
+    with open(CONF_PATH,"w") as f: cp.write(f)
+    print(f"\n{T['config_saved'].format(CONF_PATH)}")
+
+def main():
+    if os.geteuid()!=0:
+        print(T['sudo_required']); sys.exit(1)
+
+    print(f"{T['title']}\n{'-'*len(T['title'])}")
+    print(T['subtitle'])
+    print(T['instruction'])
+
+    bus=i2c()
+    mpu_init(bus)
+
+    # 1) Neutral bestimmen (nur für die Messung im Setup)
+    press_enter(T['neutral_instruction'])
+    mean = collect_mean(bus, seconds=2.0, hz=30)
+    base_g = norm(mean)
+    print(T['neutral_captured'].format(base_g[0], base_g[1], base_g[2]))
+
+    # 2) „Vorne"-Kipp ermitteln → Achse & Vorzeichen für Pitch
+    press_enter(T['forward_instruction'])
+    dpF, drF = collect_tilt(bus, base_g, seconds=1.0, hz=40)
+    pitch_is_pitch_axis = (dpF >= drF)
+    axis_name = T['PITCH'] if pitch_is_pitch_axis else T['ROLL']
+    print(T['forward_measurement'].format(dpF, drF, axis_name))
+
+    # 3) „Rechts"-Kipp ermitteln → Achse & Vorzeichen für Roll
+    press_enter(T['right_instruction'])
+    dpR, drR = collect_tilt(bus, base_g, seconds=1.0, hz=40)
+    roll_is_roll_axis = (drR >= dpR)
+    axis_name = T['ROLL'] if roll_is_roll_axis else T['PITCH']
+    print(T['right_measurement'].format(dpR, drR, axis_name))
+
+    # Achsen-Tausch?
+    swap_axes = not (pitch_is_pitch_axis and roll_is_roll_axis)
+
+    # Vorzeichen bestimmen (grobe Heuristik: ein zweiter kurzer Sample)
+    # wir lesen direkt die aktuelle Lage (noch gekippt) und schauen Vorzeichen
+    def instant_dpdr():
+        ax,ay,az=read_accel(bus)
+        mag=(ax*ax+ay*ay+az*az)**0.5
+        if mag==0: return 0.0,0.0
+        g=(ax/mag,ay/mag,az/mag)
+        dp=angle_about_axis((1,0,0), base_g, g)
+        dr=angle_about_axis((0,1,0), base_g, g)
+        return dp,dr
+
+    # Nutzer erneut kurz nach vorne
+    press_enter(T['forward_repeat'])
+    dp,dr = instant_dpdr()
+    if swap_axes: dp,dr = dr,dp
+    pitch_sign = +1 if dp>=0 else -1
+
+    # Nutzer erneut kurz nach rechts
+    press_enter(T['right_repeat'])
+    dp,dr = instant_dpdr()
+    if swap_axes: dp,dr = dr,dp
+    roll_sign = +1 if dr>=0 else -1
+
+    print(f"\n{T['orientation_detected'].format(swap_axes, pitch_sign, roll_sign)}")
+
+    # 4) Sensibilitäts-Profil
+    idx = choose(T['sensitivity_choice'], [
+        T['sensitivity_light'],
+        T['sensitivity_medium'],
+        T['sensitivity_robust']], default_idx=1)
+    if idx==0:
+        PITCH_TRIG, ROLL_TRIG, AXIS_MARGIN, DWELL, DEBOUNCE = 14,12,6,280,850
+    elif idx==1:
+        PITCH_TRIG, ROLL_TRIG, AXIS_MARGIN, DWELL, DEBOUNCE = 16,14,8,300,900
+    else:
+        PITCH_TRIG, ROLL_TRIG, AXIS_MARGIN, DWELL, DEBOUNCE = 18,16,10,350,1100
+
+    # 5) Re-Arm Verhalten
+    idx2 = choose(T['rearm_choice'], [
+        T['rearm_neutral_only'],
+        T['rearm_neutral_stable']], default_idx=0)
+    rearm_mode = "neutral_only" if idx2==0 else "neutral+stable"
+
+    # 6) Optional: Feinwerte
+    print(f"\n{T['fine_settings']}")
+    def ask_int(label, default):
+        s=input(f"  {label} [{default}]: ").strip()
+        return int(s) if s else default
+    def ask_float(label, default):
+        s=input(f"  {label} [{default}]: ").strip()
+        return float(s) if s else default
+
+    neutral_deg       = ask_int(T['neutral_window'], 10)
+    neutral_dwell_ms  = ask_int(T['neutral_dwell'], 700 if rearm_mode=="neutral_only" else 400)
+    heartbeat_ms      = ask_int(T['heartbeat_interval'], 5000)
+    g_min             = ask_float(T['g_min'], 0.7)
+    g_max             = ask_float(T['g_max'], 1.3)
+
+    # 7) Config schreiben
+    conf = {
+      "orientation": {
+        "swap_axes": str(swap_axes).lower(),
+        "pitch_sign": str(pitch_sign),
+        "roll_sign": str(roll_sign),
+      },
+      "gestures": {
+        "roll_trig": str(ROLL_TRIG),
+        "pitch_trig": str(PITCH_TRIG),
+        "axis_margin": str(AXIS_MARGIN),
+        "gesture_dwell_ms": str(DWELL),
+        "debounce_ms": str(DEBOUNCE),
+        "neutral_deg": str(neutral_deg),
+        "neutral_dwell_ms": str(neutral_dwell_ms),
+        "warmup_ms": "2000",
+        "rearm_mode": rearm_mode
+      },
+      "filter": {
+        "loop_hz": "25",
+        "alpha": "0.16",
+        "stable_window_ms": "1200",
+        "step_max_deg": "0.8",
+        "g_min": str(g_min),
+        "g_max": str(g_max),
+      },
+      "logging": {
+        "heartbeat_ms": str(heartbeat_ms),
+        "csv_path": ""
+      }
+    }
+    write_conf(conf)
+
+    print(f"\n{T['service_restart']}")
+    os.system("systemctl daemon-reload")
+    os.system("systemctl restart phonie-gyro.service")
+    print(f"\n{T['setup_complete']}")
+    print(T['setup_tip'])
+
+if __name__=="__main__":
+    main()
