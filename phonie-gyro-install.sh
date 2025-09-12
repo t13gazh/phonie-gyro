@@ -418,11 +418,18 @@ main() {
         fi
     fi
     
-    # Start setup assistant
+    # Start setup assistant (only if running interactively)
     echo
     log_info "$T_setup_starting"
     if [[ -f "$INSTALL_DIR/$SETUP_SCRIPT" ]]; then
-        "$INSTALL_DIR/$SETUP_SCRIPT"
+        if [[ -t 0 ]]; then
+            # Interactive mode - run setup assistant
+            "$INSTALL_DIR/$SETUP_SCRIPT"
+        else
+            # Non-interactive mode - skip setup assistant
+            log_info "Non-interactive mode: Setup assistant skipped"
+            echo "Run manually: sudo $INSTALL_DIR/$SETUP_SCRIPT"
+        fi
     else
         log_warning "Setup script not found, skipping automatic setup"
     fi

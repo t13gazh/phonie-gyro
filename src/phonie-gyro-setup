@@ -123,7 +123,13 @@ def angle_about_axis(a, g0, g):
     return math.degrees(math.atan2(num, den))
 
 def press_enter(msg):
-    input(f"\n{msg}\n{T['continue_prompt']}")
+    print(f"\n{msg}")
+    # Check if running in interactive mode
+    if sys.stdin.isatty():
+        input(f"{T['continue_prompt']}")
+    else:
+        print(f"{T['continue_prompt']}")
+        time.sleep(2)  # Give user time to read
 
 def collect_mean(bus, seconds=2.0, hz=25):
     N = max(1, int(seconds*hz))
@@ -154,6 +160,12 @@ def choose(prompt, options, default_idx=0):
     print(f"\n{prompt}")
     for i,opt in enumerate(options,1):
         print(f"  {i}) {opt}")
+    
+    # Check if running in interactive mode
+    if not sys.stdin.isatty():
+        print(f"Non-interactive mode: Using default option {default_idx+1}")
+        return default_idx
+    
     while True:
         s=input(T['choice_prompt'].format(len(options), default_idx+1)).strip()
         if not s: return default_idx
@@ -247,9 +259,15 @@ def main():
     # 6) Optional: Feinwerte
     print(f"\n{T['fine_settings']}")
     def ask_int(label, default):
+        if not sys.stdin.isatty():
+            print(f"  {label} [{default}]: {default} (non-interactive)")
+            return default
         s=input(f"  {label} [{default}]: ").strip()
         return int(s) if s else default
     def ask_float(label, default):
+        if not sys.stdin.isatty():
+            print(f"  {label} [{default}]: {default} (non-interactive)")
+            return default
         s=input(f"  {label} [{default}]: ").strip()
         return float(s) if s else default
 
