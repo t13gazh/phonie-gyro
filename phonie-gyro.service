@@ -1,14 +1,17 @@
 [Unit]
 Description=Phoniebox Gyro Control (MPU-6050 -> MPD)
-After=network.target sound.target
+After=mpd.service
+Requires=mpd.service
 
 [Service]
 Type=simple
-User=%SERVICE_USER%
+User=pi
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/local/bin/phonie-gyro
+ExecStartPre=/bin/sleep 2
+ExecStart=/usr/bin/env python3 /usr/local/bin/phonie-gyro.py
 Restart=always
-RestartSec=2
+RestartSec=0.5
+Nice=5
 StandardOutput=journal
 StandardError=journal
 
