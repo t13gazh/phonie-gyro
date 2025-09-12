@@ -269,3 +269,10 @@ Verbesserungen und Bugfixes sind willkommen! Bitte:
 ---
 
 **Viel Spaß mit deiner gestensteuerbaren Phoniebox! 🎵**
+
+---
+
+## 🌐 Sprache / Language
+
+- 🇩🇪 [Deutsch](docs/de/README.md) - Vollständige Dokumentation auf Deutsch
+- 🇺🇸 [English](docs/en/README.md) - Complete documentation in English

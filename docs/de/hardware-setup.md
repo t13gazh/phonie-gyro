@@ -151,3 +151,10 @@ Für fortgeschrittene Benutzer können weitere Parameter angepasst werden:
 - Keine Root-Rechte erforderlich für den Betrieb
 - I2C-Zugriff wird über Systemberechtigungen geregelt
 - Konfigurationsdatei ist nur für Root schreibbar
+
+---
+
+## 🌐 Sprache / Language
+
+- 🇩🇪 [Deutsch](hardware-setup.md) (aktuell)
+- 🇺🇸 [English](../en/hardware-setup.md)

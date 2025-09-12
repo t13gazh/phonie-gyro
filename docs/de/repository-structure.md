@@ -16,8 +16,16 @@ phonie-gyro/
 │   ├── de.json                        # Deutsche Übersetzungen
 │   └── en.json                        # Englische Übersetzungen
 └── docs/                              # Dokumentation
-    ├── hardware-setup.md              # Hardware-Setup-Anleitung
-    └── troubleshooting.md             # Troubleshooting-Guide
+    ├── de/                            # Deutsche Dokumentation
+    │   ├── README.md
+    │   ├── hardware-setup.md
+    │   ├── troubleshooting.md
+    │   └── repository-structure.md
+    └── en/                            # Englische Dokumentation
+        ├── README.md
+        ├── hardware-setup.md
+        ├── troubleshooting.md
+        └── repository-structure.md
 ```
 
 ## Dateibeschreibungen
@@ -40,8 +48,16 @@ phonie-gyro/
 - **`en.json`**: Englische Übersetzungen für Installer und Setup
 
 ### docs/ (Dokumentation)
-- **`hardware-setup.md`**: Detaillierte Hardware-Setup-Anleitung mit Verkabelung
-- **`troubleshooting.md`**: Umfassender Troubleshooting-Guide
+- **`de/`**: Deutsche Dokumentation
+  - **`README.md`**: Hauptdokumentation auf Deutsch
+  - **`hardware-setup.md`**: Hardware-Setup-Anleitung auf Deutsch
+  - **`troubleshooting.md`**: Troubleshooting-Guide auf Deutsch
+  - **`repository-structure.md`**: Repository-Struktur auf Deutsch
+- **`en/`**: Englische Dokumentation
+  - **`README.md`**: Hauptdokumentation auf Englisch
+  - **`hardware-setup.md`**: Hardware-Setup-Anleitung auf Englisch
+  - **`troubleshooting.md`**: Troubleshooting-Guide auf Englisch
+  - **`repository-structure.md`**: Repository-Struktur auf Englisch
 
 ## Installation
 
@@ -72,3 +88,28 @@ Das Projekt verwendet Semantic Versioning (SemVer):
 - **PATCH**: Bugfixes (backward compatible)
 
 Aktuelle Version: **1.0.0**
+
+## Mehrsprachigkeit
+
+Die Dokumentation ist in zwei Sprachen verfügbar:
+- **Deutsch** (`docs/de/`): Vollständige Dokumentation auf Deutsch
+- **Englisch** (`docs/en/`): Vollständige Dokumentation auf Englisch
+
+Jede Sprachversion enthält:
+- README.md mit Projektübersicht
+- Hardware-Setup-Anleitung
+- Troubleshooting-Guide
+- Repository-Struktur
+
+## Navigation
+
+Die Sprachumschaltung erfolgt über Links am Ende jeder Dokumentationsseite:
+- 🇩🇪 [Deutsch](README.md) (aktuell)
+- 🇺🇸 [English](../en/README.md)
+
+---
+
+## 🌐 Sprache / Language
+
+- 🇩🇪 [Deutsch](repository-structure.md) (aktuell)
+- 🇺🇸 [English](../en/repository-structure.md)

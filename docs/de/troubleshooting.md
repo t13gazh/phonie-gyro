@@ -269,3 +269,10 @@ Falls die oben genannten Lösungen nicht helfen:
 - **Backup der Konfiguration**: Kopiere `/etc/phonie-gyro.conf` vor Änderungen
 - **Monitoring**: Überwache die Logs regelmäßig
 - **Hardware-Check**: Überprüfe die Verkabelung bei Problemen
+
+---
+
+## 🌐 Sprache / Language
+
+- 🇩🇪 [Deutsch](troubleshooting.md) (aktuell)
+- 🇺🇸 [English](../en/troubleshooting.md)
