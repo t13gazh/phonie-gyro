@@ -36,20 +36,29 @@ detect_language() {
 }
 
 load_translations() {
-    local trans_file="translations/${LANGUAGE}.json"
-    if [[ -f "$trans_file" ]]; then
-        # Simple JSON parsing for key-value pairs
-        while IFS= read -r line; do
-            if [[ $line =~ \"([^\"]+)\":\s*\"([^\"]+)\" ]]; then
-                local key="${BASH_REMATCH[1]}"
-                local value="${BASH_REMATCH[2]}"
-                eval "T_${key}='${value}'"
-            fi
-        done < "$trans_file"
+    # Embedded translations to avoid dependency on external files
+    if [[ "$LANGUAGE" == "de" ]]; then
+        T_welcome="Phonie-Gyro Uninstaller"
+        T_version="Version"
+        T_yes="Ja"
+        T_no="Nein"
+        T_continue="Weiter"
+        T_cancel="Abbrechen"
+        T_error="Fehler"
+        T_success="Erfolg"
+        T_warning="Warnung"
+        T_info="Info"
     else
-        # Fallback to English if translation file not found
-        LANGUAGE="en"
-        load_translations
+        T_welcome="Phonie-Gyro Uninstaller"
+        T_version="Version"
+        T_yes="Yes"
+        T_no="No"
+        T_continue="Continue"
+        T_cancel="Cancel"
+        T_error="Error"
+        T_success="Success"
+        T_warning="Warning"
+        T_info="Info"
     fi
 }
 
@@ -271,8 +280,8 @@ main() {
     # Welcome message
     echo
     echo -e "${BLUE}================================${NC}"
-    echo -e "${BLUE}  Phonie-Gyro Uninstaller${NC}"
-    echo -e "${BLUE}  Version $VERSION${NC}"
+    echo -e "${BLUE}  $T_welcome${NC}"
+    echo -e "${BLUE}  $T_version $VERSION${NC}"
     echo -e "${BLUE}================================${NC}"
     echo
     
