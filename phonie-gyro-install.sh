@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Phonie-Gyro Installer v1.1.0
+# Phonie-Gyro Installer v1.2.0
 # Gyroscope Control for Phoniebox
 # Author: t13gazh
 # Repository: https://github.com/t13gazh/phonie-gyro
@@ -8,8 +8,9 @@
 set -e
 
 # Configuration
-VERSION="1.1.0"
-REPO_URL="https://raw.githubusercontent.com/t13gazh/phonie-gyro/main"
+VERSION="1.2.0"
+BRANCH="${PHONIE_GYRO_BRANCH:-feat/shake}"
+REPO_URL="https://raw.githubusercontent.com/t13gazh/phonie-gyro/$BRANCH"
 LOG_FILE="/var/log/phonie-gyro-install.log"
 INSTALL_DIR="/usr/local/bin"
 SERVICE_DIR="/etc/systemd/system"
@@ -39,8 +40,8 @@ detect_language() {
 load_translations() {
     # Embedded translations to avoid dependency on external files
     if [[ "$LANGUAGE" == "de" ]]; then
-        T_welcome="Phonie-Gyro Installer v1.1.0"
-        T_welcome_subtitle="Gyroskop-Steuerung für Phoniebox"
+        T_welcome="Phonie-Gyro Installer v1.2.0"
+        T_welcome_subtitle="Gyroskop-Steuerung für Phoniebox (Branch: $BRANCH)"
         T_checking_root="Prüfe Root-Rechte..."
         T_root_required="Dieses Script muss als Root ausgeführt werden. Verwende 'sudo'."
         T_checking_system="Prüfe System..."
@@ -84,8 +85,8 @@ load_translations() {
         T_warning="Warnung"
         T_info="Info"
     else
-        T_welcome="Phonie-Gyro Installer v1.1.0"
-        T_welcome_subtitle="Gyroscope Control for Phoniebox"
+        T_welcome="Phonie-Gyro Installer v1.2.0"
+        T_welcome_subtitle="Gyroscope Control for Phoniebox (Branch: $BRANCH)"
         T_checking_root="Checking root privileges..."
         T_root_required="This script must be run as root. Use 'sudo'."
         T_checking_system="Checking system..."
@@ -329,15 +330,18 @@ install_files() {
     wget -q "$REPO_URL/src/$SETUP_SCRIPT"
     wget -q "$REPO_URL/src/$CONFIG_FILE"
     wget -q "$REPO_URL/src/$SERVICE_NAME"
+    wget -q "$REPO_URL/src/test-shake.py"
     
     # Make scripts executable
     chmod +x "$SCRIPT_NAME" "$SETUP_SCRIPT"
+    chmod +x "test-shake.py"
     
     # Install files
     cp "$SCRIPT_NAME" "$INSTALL_DIR/"
     cp "$SETUP_SCRIPT" "$INSTALL_DIR/"
     cp "$CONFIG_FILE" "$CONFIG_DIR/"
     cp "$SERVICE_NAME" "$SERVICE_DIR/"
+    cp "test-shake.py" "$INSTALL_DIR/"
     
     # Cleanup
     cd /
@@ -439,9 +443,9 @@ main() {
     log_success "$T_installation_complete"
     echo
     echo "Next steps:"
-    echo "1. Run the setup assistant: sudo $INSTALL_DIR/$SETUP_SCRIPT"
-    echo "2. Check service status: systemctl status $SERVICE_NAME"
-    echo "3. View logs: journalctl -u $SERVICE_NAME -f"
+    echo "1. Run setup assistant: sudo $INSTALL_DIR/$SETUP_SCRIPT"
+    echo "2. Test shake detection: sudo $INSTALL_DIR/test-shake.py"
+    echo "3. Monitor service: journalctl -u phonie-gyro -f"
     echo
     echo "$T_log_location: $LOG_FILE"
 }
